@@ -2,9 +2,13 @@
 
 namespace Deegitalbe\LaravelTrustupIoTranslationsLoader;
 
+use Illuminate\Queue\Events\JobFailed;
+use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Translation\FileLoader;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
+use Deegitalbe\LaravelTrustupIoTranslationsLoader\Listeners\ForgetDegradedTranslations;
 use Deegitalbe\LaravelTrustupIoTranslationsLoader\Commands\LaravelTrustupIoTranslationsLoaderCommand;
 
 class LaravelTrustupIoTranslationsLoaderServiceProvider extends PackageServiceProvider
@@ -40,5 +44,12 @@ class LaravelTrustupIoTranslationsLoaderServiceProvider extends PackageServicePr
         $this->app->extend('translation.loader', function (FileLoader $loader, $app) {
             return new LaravelTrustupIoTranslationsLoader($app['files'], $loader->paths());
         });
+    }
+
+    public function packageBooted(): void
+    {
+        foreach ( ['Laravel\Octane\Events\RequestTerminated', JobProcessed::class, JobFailed::class] as $event ) {
+            Event::listen($event, ForgetDegradedTranslations::class);
+        }
     }
 }
