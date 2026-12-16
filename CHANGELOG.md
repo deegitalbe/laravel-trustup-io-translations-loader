@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.1
+
+### Patch Changes
+
+- 3800bd8: Never cache or keep a failed translations load
+
 ## 2.3.0
 
 ### Minor Changes
