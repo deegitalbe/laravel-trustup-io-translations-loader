@@ -395,4 +395,14 @@ describe('get (disk mode)', function () {
         expect($instance->translations)->toBeNull();
         expect(Cache::has('trustup-io-translations-retry-after'))->toBeTrue();
     });
+
+    it('fetches when the main file holds an empty bundle', function () {
+        $instance = freshInstance();
+        $instance->getStorage()->put($instance->getDiskFileName(), json_encode([]));
+        $translations = sampleTranslations();
+        fakeApiResponse($translations);
+
+        expect($instance->get())->toBe($translations);
+        expect(json_decode($instance->getStorage()->get($instance->getDiskFileName()), true))->toBe($translations);
+    });
 });
