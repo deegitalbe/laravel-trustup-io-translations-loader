@@ -27,6 +27,16 @@ function fakeApiFailure(): void
     ]);
 }
 
+function fakeApiEmpty(): void
+{
+    fakeApiResponse([]);
+}
+
+function runAsProduction(): void
+{
+    app()->instance('env', 'production');
+}
+
 function sampleTranslations(): array
 {
     return [
@@ -255,5 +265,26 @@ describe('translation integration via trans()', function () {
         app()->setLocale('en');
         expect(trans('messages.welcome'))->toBe('Welcome');
         expect(trans('messages.goodbye'))->toBe('Goodbye');
+    });
+});
+
+describe('get (cache mode)', function () {
+
+    beforeEach(function () {
+        config()->set('trustup-io-translations-loader.cache.enabled', true);
+        runAsProduction();
+    });
+
+    it('serves the fallback and keeps nothing when the source fails', function () {
+        $translations = sampleTranslations();
+        Cache::forever('trustup-io-translations-fallback', $translations);
+        fakeApiFailure();
+
+        $instance = freshInstance();
+
+        expect($instance->get())->toBe($translations);
+        expect(Cache::has('trustup-io-translations'))->toBeFalse();
+        expect($instance->translations)->toBeNull();
+        expect(Cache::has('trustup-io-translations-retry-after'))->toBeTrue();
     });
 });
