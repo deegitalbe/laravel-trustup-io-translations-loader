@@ -366,3 +366,33 @@ describe('get (cache mode)', function () {
         expect(Cache::get('trustup-io-translations'))->toBe($translations);
     });
 });
+
+describe('get (disk mode)', function () {
+
+    beforeEach(function () {
+        config()->set('trustup-io-translations-loader.disk.enabled', true);
+        runAsProduction();
+    });
+
+    it('writes the bundle to the main file when the source answers', function () {
+        $translations = sampleTranslations();
+        fakeApiResponse($translations);
+
+        $instance = freshInstance();
+
+        expect($instance->get())->toBe($translations);
+        expect(json_decode($instance->getStorage()->get($instance->getDiskFileName()), true))->toBe($translations);
+    });
+
+    it('serves the fallback file and writes nothing when the source fails', function () {
+        $translations = sampleTranslations();
+        $instance = freshInstance();
+        $instance->getStorage()->put($instance->getFallbackDiskFileName(), json_encode($translations));
+        fakeApiFailure();
+
+        expect($instance->get())->toBe($translations);
+        expect($instance->getStorage()->exists($instance->getDiskFileName()))->toBeFalse();
+        expect($instance->translations)->toBeNull();
+        expect(Cache::has('trustup-io-translations-retry-after'))->toBeTrue();
+    });
+});
