@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\Storage;
 class LaravelTrustupIoTranslations
 {
 
+    public static bool $servedDegradedTranslations = false;
+
     public ?array $translations = null;
 
     public function getStorage()
@@ -45,6 +47,11 @@ class LaravelTrustupIoTranslations
     public function getFallbackCacheKey(): string
     {
         return $this->getCacheKey().'-fallback';
+    }
+
+    public function getRetryMarkerKey(): string
+    {
+        return $this->getCacheKey().'-retry-after';
     }
 
     public function getFallbackDiskFileName(): string
@@ -90,7 +97,7 @@ class LaravelTrustupIoTranslations
 
         $this->set();
 
-        return $this->translations;
+        return $this->translations ?? $this->degraded();
     }
 
     /**
@@ -121,9 +128,19 @@ class LaravelTrustupIoTranslations
 
     public function setViaCache(): void
     {
-        $this->translations = Cache::remember($this->getCacheKey(), $this->getCacheDuration(), function () {
-            return $this->load();
-        });
+        $cached = Cache::get($this->getCacheKey());
+        if ( is_array($cached) && $cached !== [] ) {
+            $this->translations = $cached;
+            return;
+        }
+
+        $fetched = $this->fetchUnlessThrottled();
+        if ( $fetched === null ) {
+            return;
+        }
+
+        Cache::put($this->getCacheKey(), $fetched, $this->getCacheDuration());
+        $this->translations = $fetched;
     }
 
     /**
@@ -165,7 +182,24 @@ class LaravelTrustupIoTranslations
         $this->getUnitTestsStorage()->put('translations_tests.json', json_encode($this->translations));
     }
 
-    public function load(): array
+    /**
+     * Without remembering the failure, every text group of every page would wait for the 2 s timeout while the source is down.
+     */
+    public function fetchUnlessThrottled(): ?array
+    {
+        if ( Cache::has($this->getRetryMarkerKey()) ) {
+            return null;
+        }
+
+        $fetched = $this->fetch();
+        if ( $fetched === null ) {
+            Cache::put($this->getRetryMarkerKey(), true, 60);
+        }
+
+        return $fetched;
+    }
+
+    public function fetch(): ?array
     {
         $response = rescue(function() {
             return Http::withHeaders([
@@ -175,18 +209,10 @@ class LaravelTrustupIoTranslations
             ->get(config('trustup-io-translations-loader.url').'/'.config('trustup-io-translations-loader.app_name').'/translations.json');
         });
 
-        if ( ! $response || ! $response->ok() ) {
+        if ( ! $response || ! $response->ok() || ! is_array($response->json()) || $response->json() === [] ) {
             report(new Exception('Could not load translations from TrustUp.IO'));
 
-            if ( $this->diskIsEnabled() ) {
-                return $this->loadPreviouslyDiskTranslations();
-            }
-
-            if ( $this->cacheIsEnabled() ) {
-                return $this->loadPreviouslyCachedTranslations();
-            }
-
-            return [];
+            return null;
         }
 
         if ( $this->diskIsEnabled() ) {
@@ -198,6 +224,31 @@ class LaravelTrustupIoTranslations
         }
 
         return $response->json();
+    }
+
+    public function load(): array
+    {
+        return $this->fetch() ?? $this->previousTranslations();
+    }
+
+    public function degraded(): array
+    {
+        static::$servedDegradedTranslations = true;
+
+        return $this->previousTranslations();
+    }
+
+    public function previousTranslations(): array
+    {
+        if ( $this->diskIsEnabled() ) {
+            return $this->loadPreviouslyDiskTranslations();
+        }
+
+        if ( $this->cacheIsEnabled() ) {
+            return $this->loadPreviouslyCachedTranslations();
+        }
+
+        return [];
     }
 
     public function loadPreviouslyCachedTranslations(): array
