@@ -1,6 +1,8 @@
 <?php
 
 use Deegitalbe\LaravelTrustupIoTranslationsLoader\LaravelTrustupIoTranslations;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Cache;
@@ -286,5 +288,81 @@ describe('get (cache mode)', function () {
         expect(Cache::has('trustup-io-translations'))->toBeFalse();
         expect($instance->translations)->toBeNull();
         expect(Cache::has('trustup-io-translations-retry-after'))->toBeTrue();
+    });
+
+    it('stores the bundle under the main key and sets no retry marker when the source answers', function () {
+        $translations = sampleTranslations();
+        fakeApiResponse($translations);
+
+        $instance = freshInstance();
+
+        expect($instance->get())->toBe($translations);
+        expect(Cache::get('trustup-io-translations'))->toBe($translations);
+        expect(Cache::has('trustup-io-translations-retry-after'))->toBeFalse();
+    });
+
+    it('returns an empty bundle and keeps nothing when the source fails without any fallback', function () {
+        fakeApiFailure();
+
+        $instance = freshInstance();
+
+        expect($instance->get())->toBe([]);
+        expect(Cache::has('trustup-io-translations'))->toBeFalse();
+    });
+
+    it('treats a timeout like a failure', function () {
+        Http::fake(fn () => throw new ConnectionException('timeout'));
+
+        $instance = freshInstance();
+
+        expect($instance->get())->toBe([]);
+        expect(Cache::has('trustup-io-translations'))->toBeFalse();
+        expect(Cache::has('trustup-io-translations-retry-after'))->toBeTrue();
+    });
+
+    it('treats an empty answer as a failure', function () {
+        fakeApiEmpty();
+
+        $instance = freshInstance();
+
+        expect($instance->get())->toBe([]);
+        expect(Cache::has('trustup-io-translations'))->toBeFalse();
+    });
+
+    it('does not call the source again while the retry marker exists', function () {
+        $translations = sampleTranslations();
+        Cache::forever('trustup-io-translations-fallback', $translations);
+        fakeApiFailure();
+
+        freshInstance()->get();
+        $second = freshInstance();
+
+        expect($second->get())->toBe($translations);
+        Http::assertSentCount(1);
+    });
+
+    it('stores the new bundle once the retry marker is cleared and the source answers', function () {
+        fakeApiFailure();
+        freshInstance()->get();
+
+        Cache::forget('trustup-io-translations-retry-after');
+        Http::swap(new HttpFactory());
+        $translations = sampleTranslations();
+        fakeApiResponse($translations);
+        $instance = freshInstance();
+
+        expect($instance->get())->toBe($translations);
+        expect(Cache::get('trustup-io-translations'))->toBe($translations);
+    });
+
+    it('fetches when an empty bundle is already stored under the main key', function () {
+        Cache::put('trustup-io-translations', [], 86400);
+        $translations = sampleTranslations();
+        fakeApiResponse($translations);
+
+        $instance = freshInstance();
+
+        expect($instance->get())->toBe($translations);
+        expect(Cache::get('trustup-io-translations'))->toBe($translations);
     });
 });
