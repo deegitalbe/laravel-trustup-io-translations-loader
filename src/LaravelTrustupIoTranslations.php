@@ -158,12 +158,20 @@ class LaravelTrustupIoTranslations
                 return;
             }
     
-            $this->translations = json_decode($this->getStorage()->get($this->getDiskFileName()), true);
+            $stored = json_decode($this->getStorage()->get($this->getDiskFileName()), true);
+            if ( is_array($stored) && $stored !== [] ) {
+                $this->translations = $stored;
+                return;
+            }
+        }
+
+        $fetched = $this->fetchUnlessThrottled();
+        if ( $fetched === null ) {
             return;
         }
 
-        $this->translations = $this->load();
-        $this->getStorage()->put($this->getDiskFileName(), json_encode($this->translations));
+        $this->getStorage()->put($this->getDiskFileName(), json_encode($fetched));
+        $this->translations = $fetched;
     }
 
     public function setForUnitTests(): void
